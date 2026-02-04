@@ -1,0 +1,12 @@
+galaxy_info:
+  author: vincenttisseront
+  description: Ansible role for windows_extend_disk
+  license: MIT
+  min_ansible_version: '2.9'
+  platforms:
+  - name: Windows
+    versions:
+    - '2016'
+    - '2019'
+    - '2022'
+dependencies: []

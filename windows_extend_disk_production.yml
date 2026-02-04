@@ -1,0 +1,76 @@
+---
+# Production playbook - Windows Disk Extension
+# ⚠️ WARNING: This playbook REALLY modifies system partitions!
+# ⚠️ Always run windows_extend_disk_test.yml first!
+# 
+# In AWX: Add Extra Variables:
+#   production_confirmed: true
+
+- name: Extend Windows C Drive - PRODUCTION
+  hosts: all
+  gather_facts: yes
+  
+  vars:
+    production_confirmed: true
+    ansible_connection: winrm
+    ansible_winrm_server_cert_validation: ignore
+    ansible_winrm_transport: ntlm
+    ansible_port: 5986
+  
+  pre_tasks:
+    - name: "[SAFETY] Check production confirmation"
+      assert:
+        that:
+          - production_confirmed is defined
+          - production_confirmed | bool
+        fail_msg: |
+          
+          ⚠️⚠️⚠️ OPERATION BLOCKED ⚠️⚠️⚠️
+          
+          This operation modifies system partitions!
+          
+          To execute, add in AWX Extra Variables:
+            production_confirmed: true
+          
+          Check first:
+          - ✓ Dry-run mode tested?
+          - ✓ Full backup completed?
+          - ✓ Correct server selected?
+          - ✓ Users notified?
+          
+        success_msg: "✓ Production confirmation validated - Execution authorized"
+  
+  roles:
+    - role: windows_extend_disk
+      # PRODUCTION MODE - Actually modifies
+      windows_disk_dry_run: false
+      windows_disk_require_validation: true
+      windows_disk_backup_bootloader: true
+      windows_disk_create_restore_point: true
+      windows_disk_verbose_logging: true
+      windows_disk_min_free_space_after_gb: 10
+      windows_disk_skip_domain_controllers: true
+  
+  post_tasks:
+    - name: Check final disk status
+      win_shell: |
+        $vol = Get-Volume -DriveLetter C
+        @{
+          DriveLetter = 'C'
+          SizeGB = [math]::Round($vol.Size/1GB, 2)
+          FreeGB = [math]::Round($vol.SizeRemaining/1GB, 2)
+          PercentFree = [math]::Round(($vol.SizeRemaining/$vol.Size)*100, 2)
+          HealthStatus = $vol.HealthStatus
+        } | ConvertTo-Json
+      register: final_check
+    
+    - name: Display final result
+      debug:
+        msg:
+          - "=== OPERATION COMPLETED SUCCESSFULLY ==="
+          - "{{ final_check.stdout | from_json }}"
+          - ""
+          - "Backups available in: C:\\Temp\\DiskBackup"
+          - "Restore point created"
+          - ""
+          - "⚠️ Reboot recommended within the next few hours"

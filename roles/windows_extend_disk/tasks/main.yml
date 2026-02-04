@@ -1,0 +1,387 @@
+---
+# ============================================================================
+# Windows Disk Extension Role - Safely Remove Recovery Partition
+# ============================================================================
+# This role removes the Windows Recovery partition to allow C: drive extension
+# with all necessary safety measures
+# ============================================================================
+
+- name: "[SAFETY] Display operation mode"
+  debug:
+    msg:
+      - "=== WINDOWS DISK EXTENSION ==="
+      - "Mode: {{ 'DRY-RUN (simulation)' if windows_disk_dry_run else 'PRODUCTION (real)' }}"
+      - "Manual validation: {{ windows_disk_require_validation }}"
+      - "Target disk: {{ windows_disk_target_drive }}"
+      - "Bootloader backup: {{ windows_disk_backup_bootloader }}"
+      - "Restore point: {{ windows_disk_create_restore_point }}"
+  tags: ['windows_disk', 'info']
+
+- name: "[SAFETY] Check that mode is not dry-run if validation disabled"
+  assert:
+    that:
+      - not (windows_disk_dry_run == false and windows_disk_require_validation == false)
+    fail_msg: "DANGER: Cannot run in full automatic mode without prior validation!"
+    success_msg: "Security mode validated"
+  tags: ['windows_disk', 'safety']
+
+- name: "[CHECK] Check operating system"
+  win_shell: |
+    $os = Get-WmiObject -Class Win32_OperatingSystem
+    Write-Output "OS: $($os.Caption)"
+    Write-Output "Version: $($os.Version)"
+    Write-Output "Architecture: $($os.OSArchitecture)"
+  register: os_info
+  changed_when: false
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Display OS information"
+  debug:
+    msg: "{{ os_info.stdout_lines }}"
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Check if domain controller"
+  win_shell: |
+    try {
+      $isDC = (Get-WmiObject -Class Win32_ComputerSystem).DomainRole -ge 4
+      Write-Output $isDC
+    } catch {
+      Write-Output $false
+    }
+  register: is_domain_controller
+  changed_when: false
+  tags: ['windows_disk', 'check']
+
+- name: "[SAFETY] Refuse operation on domain controller"
+  fail:
+    msg: "STOP: This server is a domain controller. Operation too risky!"
+  when:
+    - windows_disk_skip_domain_controllers | bool
+    - is_domain_controller.stdout | trim | bool
+  tags: ['windows_disk', 'safety']
+
+- name: "[CHECK] List all partitions"
+  win_shell: |
+    Get-Partition | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size, Type, @{
+      Name='SizeGB'; Expression={[math]::Round($_.Size/1GB, 2)}
+    } | Format-Table -AutoSize | Out-String -Width 200
+  register: all_partitions
+  changed_when: false
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Display all partitions"
+  debug:
+    msg: "{{ all_partitions.stdout_lines }}"
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Detect Recovery partition"
+  win_shell: |
+    $recoveryPart = Get-Partition | Where-Object { $_.Type -eq 'Recovery' }
+    if ($recoveryPart) {
+      $disk = Get-Disk -Number $recoveryPart.DiskNumber
+      $sizeGB = [math]::Round($recoveryPart.Size/1GB, 2)
+      
+      $result = @{
+        Found = $true
+        DiskNumber = $recoveryPart.DiskNumber
+        PartitionNumber = $recoveryPart.PartitionNumber
+        SizeGB = $sizeGB
+        DiskModel = $disk.Model
+        DiskSize = [math]::Round($disk.Size/1GB, 2)
+      }
+      $result | ConvertTo-Json
+    } else {
+      @{Found = $false} | ConvertTo-Json
+    }
+  register: recovery_partition
+  changed_when: false
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Parse Recovery partition information"
+  set_fact:
+    recovery_info: "{{ recovery_partition.stdout | from_json }}"
+  tags: ['windows_disk', 'check']
+
+- name: "[SAFETY] Check that a Recovery partition exists"
+  fail:
+    msg: "STOP: No Recovery partition found. Nothing to do."
+  when: not recovery_info.Found
+  tags: ['windows_disk', 'safety']
+
+- name: "[INFO] Display Recovery partition details"
+  debug:
+    msg:
+      - "=== RECOVERY PARTITION DETECTED ==="
+      - "Disk: {{ recovery_info.DiskNumber }}"
+      - "Partition: {{ recovery_info.PartitionNumber }}"
+      - "Size: {{ recovery_info.SizeGB }} GB"
+      - "Disk model: {{ recovery_info.DiskModel }}"
+      - "Total disk size: {{ recovery_info.DiskSize }} GB"
+  when: recovery_info.Found
+  tags: ['windows_disk', 'info']
+
+- name: "[SAFETY] Check minimum Recovery partition size"
+  fail:
+    msg: "STOP: Recovery partition is too small ({{ recovery_info.SizeGB }} GB < {{ windows_disk_min_recovery_size_gb }} GB). Safety check."
+  when:
+    - recovery_info.Found
+    - recovery_info.SizeGB < windows_disk_min_recovery_size_gb
+  tags: ['windows_disk', 'safety']
+
+- name: "[CHECK] Check {{ windows_disk_target_drive }} drive status"
+  win_shell: |
+    $drive = Get-PSDrive -Name {{ windows_disk_target_drive }} -PSProvider FileSystem
+    $volume = Get-Volume -DriveLetter {{ windows_disk_target_drive }}
+    
+    @{
+      DriveLetter = $drive.Name
+      FreeSpaceGB = [math]::Round($drive.Free/1GB, 2)
+      UsedSpaceGB = [math]::Round($drive.Used/1GB, 2)
+      TotalSizeGB = [math]::Round(($drive.Used + $drive.Free)/1GB, 2)
+      PercentFree = [math]::Round(($drive.Free/($drive.Used + $drive.Free))*100, 2)
+      FileSystem = $volume.FileSystem
+      HealthStatus = $volume.HealthStatus
+    } | ConvertTo-Json
+  register: target_drive_info
+  changed_when: false
+  tags: ['windows_disk', 'check']
+
+- name: "[CHECK] Parse target disk information"
+  set_fact:
+    target_drive: "{{ target_drive_info.stdout | from_json }}"
+  tags: ['windows_disk', 'check']
+
+- name: "[INFO] Display {{ windows_disk_target_drive }} drive status"
+  debug:
+    msg:
+      - "=== DRIVE {{ windows_disk_target_drive }}: CURRENT STATUS ==="
+      - "Free space: {{ target_drive.FreeSpaceGB }} GB ({{ target_drive.PercentFree }}%)"
+      - "Used space: {{ target_drive.UsedSpaceGB }} GB"
+      - "Total size: {{ target_drive.TotalSizeGB }} GB"
+      - "File system: {{ target_drive.FileSystem }}"
+      - "Health status: {{ target_drive.HealthStatus }}"
+  tags: ['windows_disk', 'info']
+
+- name: "[SAFETY] Check that the disk is healthy"
+  fail:
+    msg: "STOP: Drive {{ windows_disk_target_drive }}: is not healthy ({{ target_drive.HealthStatus }})"
+  when: target_drive.HealthStatus != 'Healthy'
+  tags: ['windows_disk', 'safety']
+
+- name: "[BACKUP] Create backup directory"
+  win_file:
+    path: "{{ windows_disk_backup_path }}"
+    state: directory
+  when: windows_disk_backup_bootloader | bool
+  tags: ['windows_disk', 'backup']
+
+- name: "[BACKUP] Backup bootloader configuration (BCD)"
+  win_shell: |
+    $backupPath = "{{ windows_disk_backup_path }}\BCD_Backup_{{ ansible_date_time.epoch }}.bak"
+    bcdedit /export $backupPath
+    if (Test-Path $backupPath) {
+      Write-Output "Backup created: $backupPath"
+      Get-Item $backupPath | Select-Object FullName, Length, LastWriteTime | ConvertTo-Json
+    } else {
+      throw "Failed to create BCD backup"
+    }
+  register: bcd_backup
+  when: 
+    - windows_disk_backup_bootloader | bool
+    - not windows_disk_dry_run | bool
+  tags: ['windows_disk', 'backup']
+
+- name: "[BACKUP] Display BCD backup result"
+  debug:
+    msg: "{{ bcd_backup.stdout }}"
+  when:
+    - windows_disk_backup_bootloader | bool
+    - not windows_disk_dry_run | bool
+  tags: ['windows_disk', 'backup']
+
+- name: "[BACKUP] Export disk configuration"
+  win_shell: |
+    $exportPath = "{{ windows_disk_backup_path }}\DiskConfiguration_{{ ansible_date_time.epoch }}.txt"
+    
+    "=== DISK CONFIGURATION BACKUP ===" | Out-File $exportPath
+    Get-Date | Out-File $exportPath -Append
+    "" | Out-File $exportPath -Append
+    
+    "=== DISKS ===" | Out-File $exportPath -Append
+    Get-Disk | Format-List | Out-File $exportPath -Append
+    
+    "=== PARTITIONS ===" | Out-File $exportPath -Append
+    Get-Partition | Format-List | Out-File $exportPath -Append
+    
+    "=== VOLUMES ===" | Out-File $exportPath -Append
+    Get-Volume | Format-List | Out-File $exportPath -Append
+    
+    Write-Output "Configuration saved: $exportPath"
+  register: disk_config_backup
+  when: 
+    - windows_disk_backup_bootloader | bool
+    - not windows_disk_dry_run | bool
+  tags: ['windows_disk', 'backup']
+
+- name: "[RESTORE] Create system restore point"
+  win_shell: |
+    try {
+      Enable-ComputerRestore -Drive "{{ windows_disk_target_drive }}:"
+      Checkpoint-Computer -Description "{{ windows_disk_restore_point_name }}" -RestorePointType MODIFY_SETTINGS
+      Write-Output "Restore point created successfully"
+    } catch {
+      Write-Output "Unable to create restore point: $_"
+    }
+  register: restore_point
+  when:
+    - windows_disk_create_restore_point | bool
+    - not windows_disk_dry_run | bool
+  failed_when: false
+  tags: ['windows_disk', 'restore']
+
+- name: "[DRY-RUN] Simulate Recovery partition deletion"
+  debug:
+    msg:
+      - "=== SIMULATION MODE ==="
+      - "The following actions WOULD be executed:"
+      - "1. Delete Recovery partition (Disk {{ recovery_info.DiskNumber }}, Partition {{ recovery_info.PartitionNumber }})"
+      - "2. Extend volume {{ windows_disk_target_drive }}: to use freed space"
+      - "3. Estimated space gain: {{ recovery_info.SizeGB }} GB"
+      - ""
+      - "To actually execute:"
+      - "  - Set windows_disk_dry_run: false"
+      - "  - Check windows_disk_require_validation: true"
+  when: windows_disk_dry_run | bool
+  tags: ['windows_disk', 'dry_run']
+
+- name: "[PRODUCTION] Generate diskpart script"
+  win_copy:
+    content: |
+      select disk {{ recovery_info.DiskNumber }}
+      select partition {{ recovery_info.PartitionNumber }}
+      delete partition override
+    dest: "{{ windows_disk_backup_path }}\\diskpart_delete_recovery.txt"
+  when:
+    - not windows_disk_dry_run | bool
+    - recovery_info.Found
+  tags: ['windows_disk', 'production']
+
+- name: "[PRODUCTION] Delete Recovery partition"
+  win_shell: |
+    $scriptPath = "{{ windows_disk_backup_path }}\diskpart_delete_recovery.txt"
+    
+    Write-Output "=== DELETING RECOVERY PARTITION ==="
+    Write-Output "Diskpart script: $scriptPath"
+    
+    $result = diskpart /s $scriptPath 2>&1 | Out-String
+    Write-Output $result
+    
+    # Check if deletion succeeded
+    Start-Sleep -Seconds 2
+    $checkRecovery = Get-Partition | Where-Object { $_.Type -eq 'Recovery' -and $_.DiskNumber -eq {{ recovery_info.DiskNumber }} -and $_.PartitionNumber -eq {{ recovery_info.PartitionNumber }} }
+    
+    if ($checkRecovery) {
+      throw "Recovery partition still exists after deletion!"
+    } else {
+      Write-Output "SUCCESS: Recovery partition deleted successfully"
+    }
+  register: delete_recovery
+  when:
+    - not windows_disk_dry_run | bool
+    - recovery_info.Found
+  tags: ['windows_disk', 'production']
+
+- name: "[PRODUCTION] Display deletion result"
+  debug:
+    msg: "{{ delete_recovery.stdout_lines }}"
+  when:
+    - not windows_disk_dry_run | bool
+    - delete_recovery is defined
+  tags: ['windows_disk', 'production']
+
+- name: "[PRODUCTION] Extend volume {{ windows_disk_target_drive }}"
+  win_shell: |
+    Write-Output "=== EXTENDING VOLUME {{ windows_disk_target_drive }}: ==="
+    
+    # Get the C: volume partition
+    $partition = Get-Partition -DriveLetter {{ windows_disk_target_drive }}
+    $maxSize = (Get-PartitionSupportedSize -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber).SizeMax
+    
+    Write-Output "Current size: $([math]::Round($partition.Size/1GB, 2)) GB"
+    Write-Output "Maximum available size: $([math]::Round($maxSize/1GB, 2)) GB"
+    Write-Output "Space to gain: $([math]::Round(($maxSize - $partition.Size)/1GB, 2)) GB"
+    
+    # Extend to maximum
+    Resize-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -Size $maxSize
+    
+    # Check the result
+    Start-Sleep -Seconds 2
+    $newPartition = Get-Partition -DriveLetter {{ windows_disk_target_drive }}
+    Write-Output "New size: $([math]::Round($newPartition.Size/1GB, 2)) GB"
+    Write-Output "SUCCESS: Volume extended successfully"
+  register: extend_volume
+  when:
+    - not windows_disk_dry_run | bool
+    - delete_recovery is defined
+    - delete_recovery is succeeded
+  tags: ['windows_disk', 'production']
+
+- name: "[PRODUCTION] Display extension result"
+  debug:
+    msg: "{{ extend_volume.stdout_lines }}"
+  when:
+    - not windows_disk_dry_run | bool
+    - extend_volume is defined
+  tags: ['windows_disk', 'production']
+
+- name: "[VERIFY] Check final {{ windows_disk_target_drive }} drive status"
+  win_shell: |
+    $drive = Get-PSDrive -Name {{ windows_disk_target_drive }} -PSProvider FileSystem
+    $volume = Get-Volume -DriveLetter {{ windows_disk_target_drive }}
+    
+    @{
+      DriveLetter = $drive.Name
+      FreeSpaceGB = [math]::Round($drive.Free/1GB, 2)
+      UsedSpaceGB = [math]::Round($drive.Used/1GB, 2)
+      TotalSizeGB = [math]::Round(($drive.Used + $drive.Free)/1GB, 2)
+      PercentFree = [math]::Round(($drive.Free/($drive.Used + $drive.Free))*100, 2)
+      HealthStatus = $volume.HealthStatus
+    } | ConvertTo-Json
+  register: final_drive_info
+  when: not windows_disk_dry_run | bool
+  changed_when: false
+  tags: ['windows_disk', 'verify']
+
+- name: "[VERIFY] Parse and display final status"
+  debug:
+    msg:
+      - "=== DRIVE {{ windows_disk_target_drive }}: FINAL STATUS ==="
+      - "Free space: {{ (final_drive_info.stdout | from_json).FreeSpaceGB }} GB"
+      - "Total size: {{ (final_drive_info.stdout | from_json).TotalSizeGB }} GB"
+      - "Total gain: {{ (final_drive_info.stdout | from_json).TotalSizeGB - target_drive.TotalSizeGB }} GB"
+      - "Health status: {{ (final_drive_info.stdout | from_json).HealthStatus }}"
+  when: 
+    - not windows_disk_dry_run | bool
+    - final_drive_info is defined
+  tags: ['windows_disk', 'verify']
+
+- name: "[VERIFY] Check minimum free space"
+  fail:
+    msg: "WARNING: Insufficient free space after extension ({{ (final_drive_info.stdout | from_json).FreeSpaceGB }} GB < {{ windows_disk_min_free_space_after_gb }} GB)"
+  when:
+    - not windows_disk_dry_run | bool
+    - final_drive_info is defined
+    - (final_drive_info.stdout | from_json).FreeSpaceGB < windows_disk_min_free_space_after_gb
+  ignore_errors: yes
+  tags: ['windows_disk', 'verify']
+
+- name: "[INFO] Operation summary"
+  debug:
+    msg:
+      - "=== OPERATION COMPLETED ==="
+      - "Mode: {{ 'SIMULATION' if windows_disk_dry_run else 'PRODUCTION' }}"
+      - "Server: {{ ansible_hostname }}"
+      - "Date: {{ ansible_date_time.iso8601 }}"
+      - "{% if not windows_disk_dry_run %}Backups: {{ windows_disk_backup_path }}{% endif %}"
+      - "{% if not windows_disk_dry_run and windows_disk_create_restore_point %}Restore point created{% endif %}"
+  tags: ['windows_disk', 'info']

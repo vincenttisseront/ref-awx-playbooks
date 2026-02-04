@@ -1,0 +1,39 @@
+---
+# Default variables for Windows C: drive extension
+
+# Security - Dry-run mode by default (only simulates)
+windows_disk_dry_run: true
+
+# Manual validation required (set to false to fully automate)
+windows_disk_require_validation: true
+
+# Partition to extend (usually C:)
+windows_disk_target_drive: "C"
+
+# Minimum required size of recovery partition to delete (in GB)
+# This prevents accidentally deleting a small critical partition
+windows_disk_min_recovery_size_gb: 0.3
+
+# Create bootloader backup before modification
+windows_disk_backup_bootloader: true
+
+# Backup directory on remote server
+windows_disk_backup_path: 'C:\Temp\DiskBackup'
+
+# Minimum free space required after extension (in GB)
+windows_disk_min_free_space_after_gb: 10
+
+# Check that the server is not a domain controller
+windows_disk_skip_domain_controllers: true
+
+# Create system restore point
+windows_disk_create_restore_point: true
+
+# Restore point name
+windows_disk_restore_point_name: "Before Disk Extension - {{ ansible_date_time.iso8601 }}"
+
+# Enable verbose logging
+windows_disk_verbose_logging: true
+
+# Log path on remote server
+windows_disk_log_path: 'C:\Temp\DiskExtension.log'
