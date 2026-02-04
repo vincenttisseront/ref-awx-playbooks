@@ -1,0 +1,29 @@
+- name: Preflight checks
+  include_tasks: preflight.yml
+  tags:
+    - update_ubuntu
+    - preflight
+
+- name: Update apt cache
+  include_tasks: update_cache.yml
+  tags:
+    - update_ubuntu
+    - cache
+
+- name: Upgrade packages
+  include_tasks: upgrade.yml
+  tags:
+    - update_ubuntu
+    - upgrade
+
+- name: Cleanup packages and cache
+  include_tasks: cleanup.yml
+  tags:
+    - update_ubuntu
+    - cleanup
+
+- name: Reboot handling
+  include_tasks: reboot.yml
+  tags:
+    - update_ubuntu
+    - reboot

@@ -1,0 +1,91 @@
+- name: Upgrade packages (primary attempt)
+  apt:
+    upgrade: "{{ update_ubuntu_upgrade_type }}"
+    force_apt_get: yes
+    allow_downgrade: "{{ update_ubuntu_allow_downgrade }}"
+    lock_timeout: "{{ update_ubuntu_lock_timeout }}"
+  register: apt_upgrade_result
+  retries: "{{ update_ubuntu_max_retries }}"
+  delay: "{{ update_ubuntu_retry_delay }}"
+  until: apt_upgrade_result is not failed
+  failed_when: false
+
+- name: Build apt upgrade output
+  set_fact:
+    apt_upgrade_failed: "{{ apt_upgrade_result is failed }}"
+    apt_upgrade_output: >-
+      {{ (apt_upgrade_result.msg | default('')) ~ ' ' ~
+         (apt_upgrade_result.stdout | default('')) ~ ' ' ~
+         (apt_upgrade_result.stderr | default('')) }}
+
+- name: Detect apt upgrade issues
+  set_fact:
+    apt_upgrade_unmet_deps: "{{ apt_upgrade_output is search('Unmet dependencies|fix-broken') }}"
+    apt_upgrade_dpkg_interrupted: "{{ apt_upgrade_output is search('dpkg was interrupted|run.*dpkg --configure') }}"
+    apt_upgrade_held_packages: "{{ apt_upgrade_output is search('held broken packages|held packages') }}"
+
+- name: Recover from apt upgrade issues
+  block:
+    - name: Configure pending dpkg
+      command: dpkg --configure -a
+      register: update_ubuntu_dpkg_configure
+      changed_when: false
+      failed_when: false
+      when: apt_upgrade_dpkg_interrupted
+
+    - name: Fix broken dependencies
+      command: apt-get -f install -y
+      register: update_ubuntu_fix_broken_result
+      changed_when: false
+      failed_when: false
+      when:
+        - update_ubuntu_fix_broken | bool
+        - apt_upgrade_unmet_deps
+
+    - name: Refresh held packages list
+      command: apt-mark showhold
+      register: update_ubuntu_held_packages_cmd_retry
+      changed_when: false
+      when:
+        - update_ubuntu_unhold_packages | bool
+        - apt_upgrade_held_packages
+
+    - name: Unhold packages blocking upgrade
+      command: "apt-mark unhold {{ item }}"
+      loop: "{{ update_ubuntu_held_packages_cmd_retry.stdout_lines | default(update_ubuntu_held_packages | default([])) }}"
+      when:
+        - update_ubuntu_unhold_packages | bool
+        - apt_upgrade_held_packages
+
+    - name: Retry upgrade after recovery
+      apt:
+        upgrade: "{{ update_ubuntu_upgrade_type }}"
+        force_apt_get: yes
+        allow_downgrade: "{{ update_ubuntu_allow_downgrade }}"
+        lock_timeout: "{{ update_ubuntu_lock_timeout }}"
+      register: apt_upgrade_retry_result
+      retries: "{{ update_ubuntu_max_retries }}"
+      delay: "{{ update_ubuntu_retry_delay }}"
+      until: apt_upgrade_retry_result is not failed
+      failed_when: false
+  when:
+    - apt_upgrade_failed
+    - update_ubuntu_fix_broken | bool
+
+- name: Set upgrade status
+  set_fact:
+    update_ubuntu_upgrade_ok: >-
+      {{ (apt_upgrade_retry_result is defined and (apt_upgrade_retry_result is not failed))
+         or (apt_upgrade_result is not failed) }}
+
+- name: Fail if upgrade failed
+  fail:
+    msg: "Apt upgrade failed after recovery attempts."
+  when:
+    - update_ubuntu_fail_on_upgrade_error | bool
+    - not update_ubuntu_upgrade_ok
+
+- name: Debug apt upgrade result
+  debug:
+    var: apt_upgrade_result
+  when: update_ubuntu_debug | bool

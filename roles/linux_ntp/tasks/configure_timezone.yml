@@ -1,0 +1,18 @@
+---
+- name: Check current timezone
+  command: timedatectl show --property=Timezone --value
+  register: current_timezone
+  changed_when: false
+
+- name: Set timezone to Europe/Paris
+  command: timedatectl set-timezone Europe/Paris
+  when: current_timezone.stdout != "Europe/Paris"
+
+- name: Verify timezone is set correctly
+  command: timedatectl show --property=Timezone --value
+  register: timezone_check
+  changed_when: false
+
+- name: Display current timezone
+  debug:
+    msg: "Timezone is set to: {{ timezone_check.stdout }}"

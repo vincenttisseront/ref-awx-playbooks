@@ -1,0 +1,25 @@
+---
+- name: Check if chrony is installed
+  stat:
+    path: /usr/sbin/chronyd
+  register: chrony_installed
+
+- name: Check if ntp is installed
+  stat:
+    path: /usr/sbin/ntpd
+  register: ntp_installed
+
+- name: Check if systemd-timesyncd is available
+  stat:
+    path: /lib/systemd/system/systemd-timesyncd.service
+  register: timesyncd_available
+
+- name: Set NTP service type
+  set_fact:
+    ntp_service_type: "{{ 'chrony' if chrony_installed.stat.exists else ('ntp' if ntp_installed.stat.exists else 'timesyncd') }}"
+    ntp_config_file: "{{ '/etc/chrony/chrony.conf' if chrony_installed.stat.exists else ('/etc/ntp.conf' if ntp_installed.stat.exists else '/etc/systemd/timesyncd.conf') }}"
+    ntp_service_name: "{{ 'chronyd' if chrony_installed.stat.exists else ('ntp' if ntp_installed.stat.exists else 'systemd-timesyncd') }}"
+
+- name: Display detected NTP service
+  debug:
+    msg: "Detected NTP service: {{ ntp_service_type }}, Config file: {{ ntp_config_file }}, Service name: {{ ntp_service_name }}"

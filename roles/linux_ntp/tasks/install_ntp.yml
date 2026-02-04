@@ -1,0 +1,21 @@
+---
+- name: Try to install chrony (preferred)
+  package:
+    name: chrony
+    state: present
+  ignore_errors: yes
+  register: chrony_install
+
+- name: Install ntp if chrony installation failed
+  package:
+    name: ntp
+    state: present
+  when: chrony_install is failed
+
+- name: Ensure at least one NTP service is installed
+  fail:
+    msg: "Neither chrony nor ntp could be installed"
+  when: 
+    - chrony_install is failed
+    - ntp_install is defined
+    - ntp_install is failed

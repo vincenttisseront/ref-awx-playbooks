@@ -1,0 +1,14 @@
+---
+# Ansible Galaxy Collections Requirements
+# These are OPTIONAL - the playbooks work without them using native modules
+# Install with: ansible-galaxy collection install -r requirements.yml
+
+collections:
+  # Optional: community.grafana for advanced Grafana operations
+  # Uncomment if you need grafana_datasource, grafana_alert_rule, etc.
+  # - name: community.grafana
+  #   version: ">=1.9.0"
+  
+  # Optional: prometheus community collection
+  # - name: community.general
+  #   version: ">=7.0.0"

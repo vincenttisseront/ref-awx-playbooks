@@ -1,0 +1,93 @@
+- name: Update apt cache (primary attempt)
+  apt:
+    update_cache: yes
+    force_apt_get: yes
+    cache_valid_time: "{{ update_ubuntu_cache_valid_time }}"
+    lock_timeout: "{{ update_ubuntu_lock_timeout }}"
+  register: apt_update_result
+  retries: "{{ update_ubuntu_max_retries }}"
+  delay: "{{ update_ubuntu_retry_delay }}"
+  until: apt_update_result is not failed
+  failed_when: false
+
+- name: Build apt update output
+  set_fact:
+    apt_update_failed: "{{ apt_update_result is failed }}"
+    apt_update_output: >-
+      {{ (apt_update_result.msg | default('')) ~ ' ' ~
+         (apt_update_result.stdout | default('')) ~ ' ' ~
+         (apt_update_result.stderr | default('')) }}
+
+- name: Detect apt update issues
+  set_fact:
+    apt_update_gpg_issue: "{{ apt_update_output is search(\"NO_PUBKEY|GPG error|signatures couldn't be verified|InRelease.*not signed|repository.*not signed\") }}"
+    apt_update_hash_mismatch: "{{ apt_update_output is search('Hash Sum mismatch|File has unexpected size') }}"
+    apt_update_repo_unreachable: "{{ apt_update_output is search('Failed to fetch|Temporary failure resolving|Could not resolve|Connection timed out|Network is unreachable|Connection failed') }}"
+
+- name: Recover from apt update issues
+  block:
+    - name: Clean apt cache
+      apt:
+        autoclean: yes
+        force_apt_get: yes
+      when: apt_update_hash_mismatch or apt_update_failed
+
+    - name: Remove apt lists on hash mismatch
+      file:
+        path: /var/lib/apt/lists
+        state: absent
+      when: apt_update_hash_mismatch
+
+    - name: Ensure GPG tooling present
+      apt:
+        name:
+          - gnupg
+          - ca-certificates
+        state: present
+        force_apt_get: yes
+      when: apt_update_gpg_issue
+
+    - name: Refresh GPG keys
+      command: apt-key adv --refresh-keys
+      register: update_ubuntu_refresh_keys
+      changed_when: "'imported' in (update_ubuntu_refresh_keys.stdout | default('') | lower)"
+      failed_when: false
+      when: apt_update_gpg_issue
+
+    - name: Retry apt update with retries/options
+      command: "apt-get {{ update_ubuntu_repo_retry_options }} update"
+      register: update_ubuntu_update_cmd
+      changed_when: false
+      failed_when: false
+      when: apt_update_repo_unreachable or apt_update_gpg_issue or apt_update_hash_mismatch
+
+    - name: Retry apt cache with module
+      apt:
+        update_cache: yes
+        force_apt_get: yes
+        cache_valid_time: "{{ update_ubuntu_cache_valid_time }}"
+        lock_timeout: "{{ update_ubuntu_lock_timeout }}"
+      register: apt_update_retry_result
+      retries: "{{ update_ubuntu_max_retries }}"
+      delay: "{{ update_ubuntu_retry_delay }}"
+      until: apt_update_retry_result is not failed
+      failed_when: false
+  when: apt_update_failed
+
+- name: Set cache update status
+  set_fact:
+    update_ubuntu_cache_ok: >-
+      {{ (apt_update_retry_result is defined and (apt_update_retry_result is not failed))
+         or (apt_update_result is not failed) }}
+
+- name: Fail if apt cache update failed
+  fail:
+    msg: "Apt cache update failed after recovery attempts. Check repository availability and GPG keys."
+  when:
+    - update_ubuntu_fail_on_repo_error | bool
+    - not update_ubuntu_cache_ok
+
+- name: Debug apt update result
+  debug:
+    var: apt_update_result
+  when: update_ubuntu_debug | bool

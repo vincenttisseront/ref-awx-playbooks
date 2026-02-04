@@ -1,0 +1,25 @@
+---
+- name: Configure NTP to use Active Directory server (ntp)
+  lineinfile:
+    path: /etc/ntp.conf
+    regexp: '^server'
+    line: "server {{ ntp_server }} iburst"
+    state: present
+  when: ntp_service_type == 'ntp'
+
+- name: Configure chrony to use Active Directory server
+  lineinfile:
+    path: "{{ ntp_config_file }}"
+    regexp: '^(server|pool)'
+    line: "server {{ ntp_server }} iburst"
+    state: present
+  when: ntp_service_type == 'chrony'
+
+- name: Configure systemd-timesyncd to use Active Directory server
+  lineinfile:
+    path: /etc/systemd/timesyncd.conf
+    regexp: '^#?NTP='
+    line: "NTP={{ ntp_server }}"
+    state: present
+    insertafter: '^\[Time\]'
+  when: ntp_service_type == 'timesyncd'

@@ -1,0 +1,11 @@
+- name: Autoremove unused packages
+  apt:
+    autoremove: yes
+    force_apt_get: yes
+  when: update_ubuntu_autoremove | bool
+
+- name: Autoclean apt cache
+  apt:
+    autoclean: yes
+    force_apt_get: yes
+  when: update_ubuntu_autoclean | bool

@@ -1,0 +1,11 @@
+---
+
+- include_tasks: configure_timezone.yml
+
+- include_tasks: install_ntp.yml
+
+- include_tasks: detect_ntp_service.yml
+
+- include_tasks: configure_ntp.yml
+
+- include_tasks: restart_ntp.yml

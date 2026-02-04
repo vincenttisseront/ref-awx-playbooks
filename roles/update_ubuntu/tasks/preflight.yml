@@ -1,0 +1,30 @@
+- name: Ensure supported OS family
+  assert:
+    that:
+      - ansible_os_family == "Debian"
+    fail_msg: "This role supports Debian/Ubuntu only."
+
+- name: Gather held packages
+  command: apt-mark showhold
+  register: update_ubuntu_held_packages_cmd
+  changed_when: false
+  when: update_ubuntu_check_held_packages | bool
+
+- name: Set held packages fact
+  set_fact:
+    update_ubuntu_held_packages: "{{ update_ubuntu_held_packages_cmd.stdout_lines | default([]) }}"
+  when: update_ubuntu_check_held_packages | bool
+
+- name: Unhold packages (optional)
+  command: "apt-mark unhold {{ item }}"
+  loop: "{{ update_ubuntu_held_packages | default([]) }}"
+  when:
+    - update_ubuntu_unhold_packages | bool
+    - update_ubuntu_held_packages | default([]) | length > 0
+
+- name: Debug held packages
+  debug:
+    msg: "Held packages detected: {{ update_ubuntu_held_packages | default([]) }}"
+  when:
+    - update_ubuntu_debug | bool
+    - update_ubuntu_held_packages | default([]) | length > 0

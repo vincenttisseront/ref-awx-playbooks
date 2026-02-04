@@ -1,0 +1,26 @@
+update_ubuntu_cache_valid_time: 3600
+update_ubuntu_max_retries: 3
+update_ubuntu_retry_delay: 10
+update_ubuntu_lock_timeout: 120
+
+update_ubuntu_upgrade_type: "full"
+update_ubuntu_allow_downgrade: false
+update_ubuntu_fix_broken: true
+
+update_ubuntu_autoremove: true
+update_ubuntu_autoclean: true
+
+update_ubuntu_check_held_packages: true
+update_ubuntu_unhold_packages: false
+
+update_ubuntu_fail_on_repo_error: true
+update_ubuntu_fail_on_upgrade_error: true
+
+update_ubuntu_reboot_if_required: true
+update_ubuntu_reboot_timeout: 600
+update_ubuntu_pre_reboot_delay: 0
+update_ubuntu_post_reboot_delay: 30
+
+update_ubuntu_repo_retry_options: "-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+
+update_ubuntu_debug: false

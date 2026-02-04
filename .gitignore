@@ -1,0 +1,37 @@
+# Ansible
+*.retry
+group_vars/vault.yml
+host_vars/*/vault.yml
+vault_pass.txt
+.vault_pass
+
+# Inventaires locaux
+inventory_local.yml
+hosts.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Données sensibles
+*_private.yml
+*_secret.yml
+*.key
+*.pem
+*.crt

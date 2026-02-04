@@ -1,0 +1,17 @@
+- name: Check if reboot is required
+  stat:
+    path: /var/run/reboot-required
+    get_md5: no
+  register: update_ubuntu_reboot_required
+
+- name: Notify reboot handler
+  debug:
+    msg: "Reboot required after updates - triggering handler"
+  changed_when: true
+  notify: Reboot system if required
+  when:
+    - update_ubuntu_reboot_if_required | bool
+    - update_ubuntu_reboot_required.stat.exists
+
+- name: Flush handlers to execute reboot
+  meta: flush_handlers
