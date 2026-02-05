@@ -1,0 +1,6 @@
+---
+- name: Linux - Base packages for new servers
+  hosts: all
+  become: true
+  roles:
+    - role: linux_base_packages

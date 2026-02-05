@@ -1,0 +1,187 @@
+---
+# Base packages to install for multi-purpose servers.
+# Override in inventory/group_vars/host_vars if needed.
+
+# Update package cache before installation
+linux_base_packages_update_cache: true
+
+# Cache valid time in seconds (3600 = 1 hour)
+linux_base_packages_cache_valid_time: 3600
+
+# Retry parameters for package installation
+linux_base_packages_install_retries: 3
+linux_base_packages_install_delay: 5
+
+# Skip package installation if set to false (useful for testing)
+linux_base_packages_install: true
+
+# Base packages to install for multi-purpose servers
+linux_base_packages_packages_map:
+  Debian:
+    # Core utilities
+    - ca-certificates
+    - apt-transport-https
+    - software-properties-common
+    - gnupg
+    # Network tools
+    - curl
+    - wget
+    - net-tools
+    - iproute2
+    - dnsutils
+    - iputils-ping
+    - telnet
+    - nmap
+    - netcat-openbsd
+    # Monitoring & debugging
+    - lsof
+    - strace
+    - tcpdump
+    - traceroute
+    - iotop
+    - sysstat
+    - htop
+    - atop
+    # File management
+    - rsync
+    - tree
+    - unzip
+    - zip
+    - bzip2
+    - xz-utils
+    - p7zip-full
+    # Editors
+    - vim
+    - nano
+    # Development tools
+    - git
+    - make
+    - gcc
+    - g++
+    - build-essential
+    # Utilities
+    - jq
+    - tmux
+    - screen
+    - bash-completion
+    - sudo
+    - less
+    - man-db
+    - psmisc
+  
+  RedHat:
+    # Core utilities
+    - ca-certificates
+    - gnupg2
+    - yum-utils
+    # Network tools
+    - curl
+    - wget
+    - net-tools
+    - iproute
+    - bind-utils
+    - iputils
+    - telnet
+    - nmap
+    - nc
+    # Monitoring & debugging
+    - lsof
+    - strace
+    - tcpdump
+    - traceroute
+    - iotop
+    - sysstat
+    - htop
+    - atop
+    # File management
+    - rsync
+    - tree
+    - unzip
+    - zip
+    - bzip2
+    - xz
+    - p7zip
+    - p7zip-plugins
+    # Editors
+    - vim-enhanced
+    - nano
+    # Development tools
+    - git
+    - make
+    - gcc
+    - gcc-c++
+    # Utilities
+    - jq
+    - tmux
+    - screen
+    - bash-completion
+    - sudo
+    - less
+    - man-db
+    - psmisc
+  
+  Suse:
+    # Core utilities
+    - ca-certificates
+    - gpg2
+    # Network tools
+    - curl
+    - wget
+    - net-tools
+    - iproute2
+    - bind-utils
+    - iputils
+    - telnet
+    - nmap
+    - netcat-openbsd
+    # Monitoring & debugging
+    - lsof
+    - strace
+    - tcpdump
+    - traceroute
+    - iotop
+    - sysstat
+    - htop
+    - atop
+    # File management
+    - rsync
+    - tree
+    - unzip
+    - zip
+    - bzip2
+    - xz
+    - p7zip
+    # Editors
+    - vim
+    - nano
+    # Development tools
+    - git
+    - make
+    - gcc
+    - gcc-c++
+    # Utilities
+    - jq
+    - tmux
+    - screen
+    - bash-completion
+    - sudo
+    - less
+    - man
+    - psmisc
+  
+  default:
+    # Minimal safe defaults for unknown distributions
+    - ca-certificates
+    - curl
+    - wget
+    - net-tools
+    - lsof
+    - tcpdump
+    - rsync
+    - vim
+    - nano
+    - git
+    - unzip
+    - zip
+    - jq
+    - htop

@@ -1,0 +1,103 @@
+---
+- name: Gather OS facts
+  setup:
+    gather_subset:
+      - '!all'
+      - '!min'
+      - distribution
+  tags:
+    - linux_base_packages
+    - packages
+
+- name: Display OS information
+  debug:
+    msg: "Installing base packages for {{ ansible_facts.os_family }} ({{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }})"
+  tags:
+    - linux_base_packages
+    - packages
+
+- name: Select base package list for OS family
+  set_fact:
+    linux_base_packages_list: >-
+      {{
+        linux_base_packages_packages_map[ansible_facts.os_family]
+          | default(linux_base_packages_packages_map['default'])
+      }}
+  tags:
+    - linux_base_packages
+    - packages
+
+- name: Update APT cache (Debian/Ubuntu)
+  apt:
+    update_cache: true
+    cache_valid_time: "{{ linux_base_packages_cache_valid_time }}"
+    force_apt_get: true
+  register: apt_cache_update
+  retries: 2
+  delay: 5
+  until: apt_cache_update is succeeded
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - linux_base_packages_update_cache | bool
+  failed_when: false
+  ignore_errors: true
+  tags:
+    - linux_base_packages
+    - packages
+    - cache
+
+- name: Display APT cache warning if failed
+  debug:
+    msg: "Warning: APT cache update failed. Continuing with package installation. Error: {{ apt_cache_update.msg | default('Unknown') }}"
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - apt_cache_update is defined
+    - apt_cache_update is failed
+  tags:
+    - linux_base_packages
+    - packages
+    - cache
+
+- name: Update YUM cache (RedHat/CentOS)
+  yum:
+    update_cache: true
+  when:
+    - ansible_facts.os_family == 'RedHat'
+    - linux_base_packages_update_cache | bool
+  tags:
+    - linux_base_packages
+    - packages
+    - cache
+
+- name: Update Zypper cache (SUSE)
+  command: zypper --non-interactive refresh
+  when:
+    - ansible_facts.os_family == 'Suse'
+    - linux_base_packages_update_cache | bool
+  changed_when: false
+  tags:
+    - linux_base_packages
+    - packages
+    - cache
+
+- name: Install base packages
+  package:
+    name: "{{ linux_base_packages_list }}"
+    state: present
+  register: linux_base_packages_result
+  retries: "{{ linux_base_packages_install_retries }}"
+  delay: "{{ linux_base_packages_install_delay }}"
+  until: linux_base_packages_result is succeeded
+  when: linux_base_packages_install | bool
+  tags:
+    - linux_base_packages
+    - packages
+    - install
+
+- name: Display installation summary
+  debug:
+    msg: "Successfully installed {{ linux_base_packages_list | length }} base packages"
+  when: linux_base_packages_install | bool
+  tags:
+    - linux_base_packages
+    - packages

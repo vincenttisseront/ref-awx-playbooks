@@ -1,0 +1,4 @@
+---
+# Variables avec priorité élevée.
+# Utilise ce fichier pour forcer des valeurs spécifiques qui ne peuvent pas être surchargées.
+# Pour une utilisation normale, modifie plutôt defaults/main.yml ou utilise l'inventaire.
